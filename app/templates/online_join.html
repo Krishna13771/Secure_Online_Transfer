@@ -234,12 +234,13 @@ input:focus {
     <form method="post" action="{{ url_for('online_transfer.join_session') }}">
       <div class="field">
         <label>Session Token</label>
-        <input type="text" name="token" placeholder="Enter token shared by sender" required>
+        <input type="text" name="token" placeholder="Enter token shared by sender" value="{{ token }}" required>
       </div>
       <div class="field">
         <label>Password (if any)</label>
         <input type="password" name="password" placeholder="Password (if set)">
       </div>
+      <p id="encryption-status" role="status" aria-live="polite"></p>
       <div style="text-align:right;">
         <button class="btn" type="submit">Join Session</button>
       </div>
@@ -253,7 +254,23 @@ input:focus {
 
   <p class="footer-text">© 2025 ShieldNet | Developed by Team CyberWarriors</p>
 
+  <script src="{{ url_for('static', filename='js/e2ee.js') }}"></script>
   <script>
+    const joinForm = document.querySelector('form');
+    const encryptionStatus = document.getElementById('encryption-status');
+    const joinButton = joinForm.querySelector('button[type="submit"]');
+    joinButton.disabled = true;
+    ShieldNetCrypto.captureLinkKey().catch(error => {
+      encryptionStatus.textContent = error.message;
+    }).then(hasKey => {
+      if (hasKey) {
+        joinButton.disabled = false;
+      } else if (window.isSecureContext) {
+        encryptionStatus.textContent = 'Open the complete encrypted share link from the sender before joining.';
+      }
+    });
+    ShieldNetCrypto.requireLinkKeyForForm(joinForm, encryptionStatus);
+
     // Profile dropdown
     document.querySelector('.profile-icon').addEventListener('click',()=>{
       document.getElementById('profileMenu').classList.toggle('active');

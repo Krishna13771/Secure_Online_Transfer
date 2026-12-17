@@ -3,7 +3,6 @@
 <head>
   <meta charset="utf-8">
   <title>{{ title or "ShieldNet | Online Transfer" }}</title>
-  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
   <style>
 /* ===== BASE ===== */
 body {
@@ -179,11 +178,16 @@ header {
   </div>
 </header>
 
-<div class="info-banner">
-  ✅ Session created successfully. Share this token with receivers:
+<div class="info-banner" id="e2ee-panel"
+     data-session-id="{{ token }}"
+     data-join-path="{{ url_for('online_transfer.join_session', token=token) }}">
+  ✅ Secure session ready. Session token:
   <strong id="token-text">{{ token }}</strong>
-  <button class="copy-btn" id="copy-btn">Copy</button>
+  <button class="copy-btn" id="copy-btn">Copy encrypted link</button>
 </div>
+<p id="encryption-status" role="status" aria-live="polite" style="text-align:center;"></p>
+<input id="share-link" readonly aria-label="Encrypted session share link"
+       style="width:70%;max-width:700px;padding:8px;margin:0 auto 12px;display:block;">
 
 <!-- Countdown bar -->
 <div id="timeout-progress">
@@ -195,6 +199,7 @@ header {
   <div class="card">
     <h3>Session: <span id="session-token">{{ token }}</span></h3>
     <p class="small">Owner: {{ owner_name }}</p>
+    {% if is_owner %}
     <h4>Upload Files</h4>
     <div id="drop-zone">Drag & Drop files here or click to select</div>
     <input type="file" id="file-input" multiple style="display:none;">
@@ -204,8 +209,19 @@ header {
       <progress id="upload-progress" value="0" max="100"></progress>
       <div id="progress-text"></div>
     </div>
+    {% else %}
+    <p>Only the session creator can upload and digitally sign files.</p>
+    {% endif %}
     <h4 style="margin-top:20px;">Files</h4>
-    <ul id="file-list"></ul>
+    <ul id="file-list">
+      {% for file_id in files %}
+      <li data-file-id="{{ file_id }}">
+        <button type="button" data-file-id="{{ file_id }}" style="color:#00eaff;">
+          Encrypted file — Download and decrypt
+        </button>
+      </li>
+      {% endfor %}
+    </ul>
   </div>
 
   <!-- RIGHT SIDE -->
@@ -232,95 +248,220 @@ header {
 <p class="footer-text">© 2025 ShieldNet | Developed by Team CyberWarriors</p>
 <div class="toast-container" id="toast-container"></div>
 
+<script src="{{ url_for('static', filename='js/e2ee.js') }}"></script>
 <script>
-const token="{{token}}";const socket=io();let selectedFiles=[];let timeoutInterval;
-socket.emit('join_room',{token:token,user:"{{current_user.username}}"});
+const token={{ token|tojson }};
+let selectedFiles=[];
+let timeoutInterval;
+let encryptionKey=null;
+const e2eePanel=document.getElementById("e2ee-panel");
+const encryptionStatus=document.getElementById("encryption-status");
+const uploadButton=document.getElementById("upload-btn");
 
-// Toast
-function showToast(msg){const c=document.getElementById('toast-container');
-const t=document.createElement('div');t.className='toast';t.textContent=msg;
-c.appendChild(t);setTimeout(()=>t.classList.add('fade-out'),2500);
-setTimeout(()=>t.remove(),3100);}
-
-// Copy Token
-document.getElementById("copy-btn").addEventListener("click",()=>{
-navigator.clipboard.writeText(document.getElementById("token-text").textContent.trim());
-showToast("Token copied 📋");});
-
-// Drag & Drop
-const drop=document.getElementById("drop-zone"),input=document.getElementById("file-input"),names=document.getElementById("file-names");
-drop.addEventListener("click",()=>input.click());
-input.addEventListener("change",e=>addFiles(e.target.files));
-drop.addEventListener("dragover",e=>{e.preventDefault();drop.classList.add("dragover");});
-drop.addEventListener("dragleave",()=>drop.classList.remove("dragover"));
-drop.addEventListener("drop",e=>{e.preventDefault();drop.classList.remove("dragover");addFiles(e.dataTransfer.files);});
-function addFiles(f){selectedFiles.push(...Array.from(f));names.innerHTML=selectedFiles.map(x=>"📄 "+x.name).join("<br>");}
-
-// Upload
-document.getElementById("upload-btn").addEventListener("click",()=>{
-if(!selectedFiles.length)return showToast("Select files first ⚠️");uploadFiles(selectedFiles);});
-function uploadFiles(files){
-const total=files.length;let uploaded=0;
-const p=document.getElementById("upload-progress"),w=document.getElementById("progress-wrap"),t=document.getElementById("progress-text");
-w.style.display="block";p.value=0;
-files.forEach(file=>{
-const fd=new FormData();fd.append("file",file);
-const xhr=new XMLHttpRequest();xhr.open("POST",`/online/upload/${token}`,true);
-xhr.onload=()=>{if(xhr.status===200){uploaded++;const pct=Math.round((uploaded/total)*100);
-p.value=pct;t.textContent=pct+"%";addFileToList(file.name);
-if(uploaded===total){showToast("All files uploaded ✅");w.style.display="none";selectedFiles=[];names.innerHTML="";}}};
-xhr.send(fd);});}
-function addFileToList(f){const li=document.createElement("li");li.innerHTML=f+' — <a href="/online/download/'+token+'/'+encodeURIComponent(f)+'" style="color:#00eaff;">Download</a>';
-document.getElementById("file-list").appendChild(li);}
-
-// Participants FIXED ✅
-socket.on('participants_update',data=>{
-const ul=document.getElementById('participants');
-const existing=Array.from(ul.children).map(li=>li.textContent);
-ul.innerHTML='';
-data.participants.forEach(p=>{
-const li=document.createElement('li');
-li.textContent=p;
-if(!existing.includes(p)){li.classList.add('new-join');}
-ul.appendChild(li);
-});
-document.getElementById('pcount').textContent=data.participants.length;
-});
-
-// Timeout Countdown
-document.getElementById('set-timeout')?.addEventListener('click',()=>document.getElementById('timeout-box').style.display='block');
-document.getElementById('apply-timeout')?.addEventListener('click',async()=>{
-const mins=document.getElementById('timeout-min').value;if(!mins)return showToast("Enter minutes ⏱️");
-const fd=new FormData();fd.append('minutes',mins);
-const res=await fetch('/online/set_auto_expire/'+token,{method:'POST',body:fd});
-const js=await res.json();if(js.status==='ok'){showToast("Auto timeout set for "+mins+"m ⏰");
-startCountdown(mins*60);}});
-
-function startCountdown(seconds){
-clearInterval(timeoutInterval);
-const bar=document.getElementById('timeout-progress');
-const inner=document.getElementById('timeout-bar');
-bar.style.display='block';
-let remaining=seconds;
-timeoutInterval=setInterval(()=>{
-remaining--;const pct=(remaining/seconds)*100;
-inner.style.width=pct+"%";
-if(remaining<=0){clearInterval(timeoutInterval);
-bar.style.display='none';showToast("Session expired ⏳");
-window.location="{{ url_for('online_transfer.select_mode') }}";}
-},1000);
+function showToast(message){
+  const container=document.getElementById("toast-container");
+  const toast=document.createElement("div");
+  toast.className="toast";
+  toast.textContent=message;
+  container.appendChild(toast);
+  setTimeout(()=>toast.classList.add("fade-out"),2500);
+  setTimeout(()=>toast.remove(),3100);
 }
 
-// End Session
-document.getElementById('end-btn')?.addEventListener('click',async()=>{
-if(!confirm('End session and delete files?'))return;
-const res=await fetch('/online/end/'+token,{method:'POST'});
-const js=await res.json();if(js.status==='ended')showToast("Session ended 🛑");
-setTimeout(()=>window.location="{{ url_for('online_transfer.select_mode') }}",1500);});
+async function initializeEncryption(){
+  try{
+    encryptionKey=await ShieldNetCrypto.getSessionKey(token);
+    document.getElementById("share-link").value=ShieldNetCrypto.createShareLink(
+      token,e2eePanel.dataset.joinPath
+    );
+    encryptionStatus.textContent="End-to-end encryption is active. File contents and names are protected.";
+    if(uploadButton)uploadButton.disabled=false;
+  }catch(error){
+    encryptionStatus.textContent=error.message;
+    if(uploadButton)uploadButton.disabled=true;
+  }
+}
+initializeEncryption();
 
-// Profile Menu
-document.querySelector('.profile-icon').addEventListener('click',()=>document.getElementById('profileMenu').classList.toggle('active'));
-document.addEventListener('click',e=>{const m=document.getElementById('profileMenu');if(!m.contains(e.target))m.classList.remove('active');});
+document.getElementById("copy-btn").addEventListener("click",async()=>{
+  const link=document.getElementById("share-link").value;
+  if(!link){
+    encryptionStatus.textContent="The encrypted share link is not available.";
+    return;
+  }
+  try{
+    await navigator.clipboard.writeText(link);
+    showToast("Encrypted share link copied. Share it only with the intended receiver.");
+  }catch(error){
+    encryptionStatus.textContent="Copy failed. Use the share link shown below.";
+  }
+});
+
+if(uploadButton){
+const drop=document.getElementById("drop-zone");
+const input=document.getElementById("file-input");
+const names=document.getElementById("file-names");
+drop.addEventListener("click",()=>input.click());
+input.addEventListener("change",event=>addFiles(event.target.files));
+drop.addEventListener("dragover",event=>{event.preventDefault();drop.classList.add("dragover");});
+drop.addEventListener("dragleave",()=>drop.classList.remove("dragover"));
+drop.addEventListener("drop",event=>{
+  event.preventDefault();
+  drop.classList.remove("dragover");
+  addFiles(event.dataTransfer.files);
+});
+function addFiles(files){
+  selectedFiles.push(...Array.from(files));
+  names.textContent=selectedFiles.map(file=>"📄 "+file.name).join("\n");
+}
+
+uploadButton.addEventListener("click",async()=>{
+  if(!selectedFiles.length)return showToast("Select files first.");
+  if(!encryptionKey)return showToast("Encryption key is unavailable.");
+  const files=selectedFiles.slice();
+  const progress=document.getElementById("upload-progress");
+  const progressWrap=document.getElementById("progress-wrap");
+  const progressText=document.getElementById("progress-text");
+  progressWrap.style.display="block";
+  progress.value=0;
+  uploadButton.disabled=true;
+  try{
+    for(let index=0;index<files.length;index+=1){
+      const fileId=await ShieldNetCrypto.uploadFile(
+        files[index],"/online/upload/"+encodeURIComponent(token),encryptionKey
+      );
+      addFileToList(fileId);
+      const percent=Math.round(((index+1)/files.length)*100);
+      progress.value=percent;
+      progressText.textContent=percent+"%";
+    }
+    selectedFiles=[];
+    names.textContent="";
+    input.value="";
+    showToast("All files encrypted and uploaded.");
+  }catch(error){
+    encryptionStatus.textContent=error.message;
+  }finally{
+    progressWrap.style.display="none";
+    if(uploadButton)uploadButton.disabled=!encryptionKey;
+  }
+});
+}
+
+function addFileToList(fileId){
+  const list=document.getElementById("file-list");
+  if(Array.from(list.children).some(item=>item.dataset.fileId===fileId))return;
+  const item=document.createElement("li");
+  item.dataset.fileId=fileId;
+  const button=document.createElement("button");
+  button.type="button";
+  button.dataset.fileId=fileId;
+  button.textContent="Encrypted file — Download and decrypt";
+  button.style.color="#00eaff";
+  item.appendChild(button);
+  list.appendChild(item);
+}
+
+document.getElementById("file-list").addEventListener("click",async event=>{
+  const button=event.target.closest("button[data-file-id]");
+  if(!button)return;
+  if(!encryptionKey){
+    encryptionStatus.textContent="Encryption key unavailable. Reopen the sender's complete share link.";
+    return;
+  }
+  try{
+    await ShieldNetCrypto.downloadFile(
+      "/online/download/"+encodeURIComponent(token)+"/"+encodeURIComponent(button.dataset.fileId),
+      encryptionKey
+    );
+    encryptionStatus.textContent="File integrity verified and decrypted.";
+  }catch(error){
+    encryptionStatus.textContent=error.message;
+  }
+});
+
+async function refreshSessionState(){
+  const response=await fetch("/online/state/"+encodeURIComponent(token),{credentials:"same-origin"});
+  if(!response.ok){
+    throw new Error("Could not refresh session status (HTTP "+response.status+").");
+  }
+  const state=await response.json();
+  state.files.forEach(addFileToList);
+  const list=document.getElementById("participants");
+  const previous=new Set(Array.from(list.children).map(item=>item.textContent));
+  list.replaceChildren();
+  state.participants.forEach(participant=>{
+    const item=document.createElement("li");
+    item.textContent=participant;
+    if(!previous.has(participant))item.classList.add("new-join");
+    list.appendChild(item);
+  });
+  document.getElementById("pcount").textContent=state.participants.length;
+}
+refreshSessionState().catch(error=>{
+  encryptionStatus.textContent="Could not refresh session status.";
+});
+window.setInterval(()=>{
+  refreshSessionState().catch(error=>{
+    encryptionStatus.textContent="Could not refresh session status.";
+  });
+},3000);
+
+document.getElementById("set-timeout")?.addEventListener("click",()=>{
+  document.getElementById("timeout-box").style.display="block";
+});
+document.getElementById("apply-timeout")?.addEventListener("click",async()=>{
+  const minutes=document.getElementById("timeout-min").value;
+  if(!minutes)return showToast("Enter timeout minutes.");
+  const body=new FormData();
+  body.append("minutes",minutes);
+  const response=await fetch("/online/set_auto_expire/"+encodeURIComponent(token),{method:"POST",body:body});
+  const result=await response.json();
+  if(result.status==="ok"){
+    showToast("Auto timeout set for "+minutes+" minutes.");
+    startCountdown(minutes*60);
+  }else{
+    encryptionStatus.textContent=result.error||"Could not set the session timeout.";
+  }
+});
+
+function startCountdown(seconds){
+  clearInterval(timeoutInterval);
+  const bar=document.getElementById("timeout-progress");
+  const inner=document.getElementById("timeout-bar");
+  bar.style.display="block";
+  let remaining=seconds;
+  timeoutInterval=setInterval(()=>{
+    remaining-=1;
+    inner.style.width=(remaining/seconds*100)+"%";
+    if(remaining<=0){
+      clearInterval(timeoutInterval);
+      bar.style.display="none";
+      ShieldNetCrypto.forgetSessionKey(token);
+      showToast("Session expired.");
+      window.location="{{ url_for('online_transfer.select_mode') }}";
+    }
+  },1000);
+}
+
+document.getElementById("end-btn")?.addEventListener("click",async()=>{
+  if(!confirm("End session and delete files?"))return;
+  const response=await fetch("/online/end/"+encodeURIComponent(token),{method:"POST"});
+  const result=await response.json();
+  if(result.status==="ended"){
+    ShieldNetCrypto.forgetSessionKey(token);
+    showToast("Session ended.");
+  }
+  setTimeout(()=>window.location="{{ url_for('online_transfer.select_mode') }}",1500);
+});
+
+document.querySelector(".profile-icon").addEventListener("click",()=>{
+  document.getElementById("profileMenu").classList.toggle("active");
+});
+document.addEventListener("click",event=>{
+  const menu=document.getElementById("profileMenu");
+  if(!menu.contains(event.target))menu.classList.remove("active");
+});
 </script>
 </body>
 </html>

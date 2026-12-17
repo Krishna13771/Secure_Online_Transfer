@@ -174,6 +174,28 @@
       text-decoration: none;
     }
 
+    .flash-messages {
+      margin: 0 0 15px;
+      padding: 0;
+      list-style: none;
+    }
+
+    .flash-messages li,
+    .field-errors {
+      display: block;
+      margin-bottom: 8px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: #ffe8e8;
+      color: #a40000;
+      font-size: 0.85rem;
+    }
+
+    .field-errors {
+      padding: 4px 0;
+      background: transparent;
+    }
+
     @media (max-width: 850px) {
       body { flex-direction: column; }
       .left, .right { width: 100%; height: 50vh; border-radius: 0; }
@@ -200,17 +222,33 @@
     <div class="signup-box">
       <h2>Create Account</h2>
 
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <ul class="flash-messages">
+            {% for category, message in messages %}
+              <li>{{ message }}</li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+      {% endwith %}
+
       <form method="POST" action="">
         {{ form.hidden_tag() }}
 
         <p>{{ form.username.label }}<br>
-          {{ form.username(size=32, placeholder="Choose a username") }}</p>
+          {{ form.username(size=32, placeholder="Choose a username") }}
+          {% for error in form.username.errors %}<span class="field-errors">{{ error }}</span>{% endfor %}
+        </p>
 
         <p>{{ form.email.label }}<br>
-          {{ form.email(size=32, placeholder="Enter your email") }}</p>
+          {{ form.email(size=32, placeholder="Enter your email") }}
+          {% for error in form.email.errors %}<span class="field-errors">{{ error }}</span>{% endfor %}
+        </p>
 
         <p>{{ form.password.label }}<br>
-          {{ form.password(size=32, placeholder="Create a password") }}</p>
+          {{ form.password(size=32, placeholder="Create a password") }}
+          {% for error in form.password.errors %}<span class="field-errors">{{ error }}</span>{% endfor %}
+        </p>
 
         <p>{{ form.submit(class_="btn") }}</p>
       </form>
@@ -234,11 +272,11 @@
         const s = document.createElement("div");
         s.classList.add("star");
         const size = (Math.random() * 2 + 1).toFixed(2);
-        s.style.width = ${size}px;
-        s.style.height = ${size}px;
-        s.style.top = ${Math.random() * 100}%;
-        s.style.left = ${Math.random() * 100}%;
-        s.style.animationDelay = ${Math.random() * 5}s;
+        s.style.width = size + "px";
+        s.style.height = size + "px";
+        s.style.top = (Math.random() * 100) + "%";
+        s.style.left = (Math.random() * 100) + "%";
+        s.style.animationDelay = (Math.random() * 5) + "s";
         fragment.appendChild(s);
       }
 

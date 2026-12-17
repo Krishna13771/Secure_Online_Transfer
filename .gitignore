@@ -1,0 +1,28 @@
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+
+# Python-generated files and environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Local application data
+instance/
+uploads/
+logs/
+app/logs/
+*.db
+*.sqlite
+*.sqlite3
+
+# Frontend dependencies
+node_modules/
+
+# Project documents and recording not approved for public upload
+ShieldNet*.pdf
+ShieldNet*.pptx
+ShieldNet*.docx
+record_*.mp4

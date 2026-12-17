@@ -5,17 +5,10 @@
     <meta charset="utf-8">
     <title>ShieldNet | LAN Panel</title>
 
-    <!-- Tailwind -->
-    <script src="https://cdn.tailwindcss.com"></script>
-
-    <!-- Font -->
-    <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;700&display=swap" rel="stylesheet">
-
-    <!-- Socket -->
-    <script src="https://cdn.socket.io/4.6.1/socket.io.min.js"></script>
-
     <style>
         body {
+            margin: 0;
+            min-height: 100vh;
             font-family: 'Roboto Mono', monospace;
             background-color: #0d1117;
             color: #c9d1d9;
@@ -32,13 +25,59 @@
             border: 1px solid #30363d;
         }
 
+        .site-nav {
+            position: sticky;
+            top: 0;
+            z-index: 20;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 16px 24px;
+            background: rgba(0, 0, 0, 0.8);
+            border-bottom: 1px solid rgba(0, 255, 255, 0.2);
+        }
+
+        .brand, .nav-actions {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .brand { color: #22d3ee; text-decoration: none; }
+        .brand svg { width: 32px; height: 32px; }
+        .brand-name { font-size: 1.25rem; font-weight: bold; }
+        .nav-actions { color: #d1d5db; }
+        .nav-actions a { color: #f87171; text-decoration: none; }
+        .avatar { width: 36px; height: 36px; display:flex; align-items:center; justify-content:center; border-radius:50%; color:#67e8f9; border:1px solid rgba(34,211,238,.5); }
+        .avatar svg { width: 20px; height: 20px; }
+        .panel-shell { width: min(100% - 32px, 896px); margin: 0 auto; }
+        .panel-card { margin: 24px 0; padding: 24px; border-radius: 12px; }
+        .flash-card { margin-top: 24px; padding: 16px; border-left: 4px solid #22c55e; color: #4ade80; }
+        .panel-title { margin: 0 0 16px; color: #22d3ee; font-size: 1.6rem; }
+        .summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+        .summary-item { padding: 16px; background: rgba(17, 24, 39, 0.65); border: 1px solid #374151; border-radius: 8px; }
+        .muted-label { color: #9ca3af; font-size: 0.875rem; }
+        .summary-value { margin: 8px 0 0; font-size: 1.5rem; font-weight: bold; overflow-wrap: anywhere; }
+        .upload-form { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 24px; }
+        .upload-form input[type="file"] { flex: 1 1 240px; color: #9ca3af; }
+        .share-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+        .share-input { flex: 1 1 300px; min-width: 0; padding: 8px; border-radius: 6px; }
+        .e2ee-controls { margin-top: 16px; }
+        #encryption-status { min-height: 1.4em; color: #a5f3fc; }
+        .file-list { min-height: 100px; padding: 16px; list-style: none; background: rgba(17, 24, 39, 0.65); border: 1px solid #374151; border-radius: 8px; }
+        .file-list li { margin-bottom: 8px; }
+        .file-list button { padding: 0; border: 0; background: transparent; color: #22d3ee; text-align: left; cursor: pointer; }
+        footer { margin-top: 64px; padding: 24px; text-align: center; border-top: 1px solid rgba(0, 255, 255, 0.2); color: #6b7280; font-size: 0.875rem; }
+
         .btn-primary { background-color: #238636; color: white; }
         .btn-primary:hover { background-color: #2ea043; }
+        .btn-primary, .btn-danger { border: 0; padding: 9px 18px; border-radius: 6px; cursor: pointer; }
 
         .btn-danger { background-color: #da3633; color: white; }
         .btn-danger:hover { background-color: #f85149; }
+        button:disabled { opacity: 0.55; cursor: not-allowed; }
 
-        input[type="file"]::file-selector-button {
+        .upload-form input[type="file"]::file-selector-button {
             background-color: #238636;
             color: white;
             font-weight: 600;
@@ -46,25 +85,31 @@
             border-radius: 6px;
             cursor: pointer;
         }
+
+        @media (max-width: 600px) {
+            .summary-grid { grid-template-columns: 1fr; }
+            .site-nav { padding: 14px; }
+            .panel-card { padding: 18px; }
+        }
     </style>
 </head>
 
-<body class="min-h-screen">
+<body>
 
-<nav class="sticky top-0 z-20 w-full bg-black/30 backdrop-blur-md border-b border-cyan-500/20 px-6 py-4 flex justify-between items-center">
+<nav class="site-nav">
 
-    <a href="{{ url_for('main.home') }}" class="flex items-center space-x-2 group">
+    <a href="{{ url_for('main.home') }}" class="brand">
         <svg class="w-8 h-8 text-cyan-400 group-hover:scale-110 transition" viewBox="0 0 24 24" fill="none">
             <path d="M12 2L3 6V12C3 17.5 7.3 21.8 12 23C16.7 21.8 21 17.5 21 12V6L12 2Z"
                 stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        <span class="text-xl font-bold text-cyan-400 tracking-wide">ShieldNet</span>
+        <span class="brand-name">ShieldNet</span>
     </a>
 
-    <div class="flex items-center space-x-3">
-        <span class="hidden sm:inline text-gray-300 text-sm">Hi, {{ session_info.username }}</span>
+    <div class="nav-actions">
+        <span>Hi, {{ session_info.username }}</span>
 
-        <div class="relative w-9 h-9 rounded-full bg-cyan-400/10 border border-cyan-400/40 flex items-center justify-center">
+        <div class="avatar">
             <svg class="w-5 h-5 text-cyan-300" viewBox="0 0 24 24" fill="none">
                 <path d="M12 12C14.76 12 17 9.76 17 7
                 C17 4.24 14.76 2 12 2
@@ -76,78 +121,193 @@
             </svg>
         </div>
 
-        <a href="{{ url_for('auth.logout') }}"
-           class="text-sm font-semibold text-red-400 hover:text-red-300 transition">
+        <a href="{{ url_for('auth.logout') }}">
             Logout
         </a>
     </div>
 </nav>
 
-<div class="w-full max-w-4xl mx-auto p-6 space-y-8">
+<main class="panel-shell">
 
     {% with messages = get_flashed_messages() %}
       {% if messages %}
-        <div class="cyber-card p-4 border-l-4 border-green-500 text-green-400">
+        <div class="cyber-card flash-card">
           {% for m in messages %} <p>{{ m }}</p> {% endfor %}
         </div>
       {% endif %}
     {% endwith %}
 
-    <div class="cyber-card p-6 rounded-lg">
-        <h2 class="text-3xl font-bold text-cyan-400 mb-4">LAN Shared Files</h2>
+    <div class="cyber-card panel-card">
+        <h2 class="panel-title">LAN Shared Files</h2>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div class="bg-gray-900/40 p-4 rounded border border-gray-700">
-                <span class="text-gray-400 text-sm">Session OTP</span>
-                <p class="text-3xl font-bold text-green-400 tracking-widest">{{ session_info.otp }}</p>
+        <div class="summary-grid">
+            <div class="summary-item">
+                <span class="muted-label">Session OTP</span>
+                <p class="summary-value" style="color:#4ade80;letter-spacing:.2em">{{ session_info.otp }}</p>
             </div>
 
-            <div class="bg-gray-900/40 p-4 rounded border border-gray-700">
-                <span class="text-gray-400 text-sm">Session Username</span>
-                <p class="text-3xl font-bold">{{ session_info.username }}</p>
+            <div class="summary-item">
+                <span class="muted-label">Session Username</span>
+                <p class="summary-value">{{ session_info.username }}</p>
             </div>
         </div>
 
-        <form method="POST" action="{{ url_for('lan.upload_file') }}" enctype="multipart/form-data"
-              class="mt-6 flex flex-col sm:flex-row gap-4 items-center">
+        <div id="e2ee-panel"
+             data-session-id="{{ session_info.otp }}"
+             data-join-path="{{ url_for('lan.join_session') }}"
+             class="e2ee-controls">
+            <p id="encryption-status" role="status" aria-live="polite"></p>
+            <label for="encrypted-share-link" class="block text-sm text-gray-300">Encrypted session link</label>
+            <div class="share-row">
+                <input id="encrypted-share-link" readonly class="share-input"
+                       aria-label="Encrypted session link">
+                <button type="button" id="copy-share-link" class="btn-primary px-4 py-2 rounded-md">
+                    Copy link
+                </button>
+            </div>
+        </div>
+
+        {% if is_owner %}
+        <form id="encrypted-upload-form" method="POST" action="{{ url_for('lan.upload_file') }}" enctype="multipart/form-data"
+              class="upload-form">
             <input type="file" name="file" required class="w-full text-gray-400 file:cursor-pointer">
-            <button type="submit" class="btn-primary px-6 py-2 rounded-md shadow">
+            <button id="upload-button" type="submit" class="btn-primary px-6 py-2 rounded-md shadow">
                 Upload File
             </button>
         </form>
+        {% else %}
+        <p>Only the session creator can upload and digitally sign files.</p>
+        {% endif %}
     </div>
 
-    <div class="cyber-card p-6 rounded-lg">
-        <h2 class="text-3xl font-bold text-cyan-400 mb-4">Available Files</h2>
+    <div class="cyber-card panel-card">
+        <h2 class="panel-title">Available Files</h2>
 
-        <div class="bg-gray-900/40 min-h-[100px] p-4 rounded border border-gray-700 flex items-center">
-            <ul class="text-gray-300 space-y-1">
+        <div>
+            <ul id="file-list" class="file-list">
                 {% if files %}
                     {% for f in files %}
-                      <li>
-                        <a href="{{ url_for('lan.download_file', filename=f) }}"
-                           class="text-cyan-400 hover:underline">{{ f }}</a>
+                      <li class="mb-2">
+                        <button type="button" data-file-id="{{ f }}"
+                                data-download-url="{{ url_for('lan.download_file', filename=f) }}"
+                                class="text-cyan-400 hover:underline">
+                            Encrypted file {{ loop.index }} — Download and decrypt
+                        </button>
                       </li>
                     {% endfor %}
                 {% else %}
-                    <li>No files in this session yet.</li>
+                    <li id="no-encrypted-files">No files in this session yet.</li>
                 {% endif %}
             </ul>
         </div>
 
-        <form action="{{ url_for('lan.end_session') }}" method="get" class="text-right mt-6">
+        {% if is_owner %}
+        <form id="end-lan-session" action="{{ url_for('lan.end_session') }}" method="get" style="text-align:right;margin-top:24px">
             <button class="btn-danger px-6 py-2 rounded-md">
                 End Session (Delete all files)
             </button>
         </form>
+        {% endif %}
     </div>
-
-</div>
+</main>
 
 <!-- FOOTER -->
-<footer class="mt-16 py-6 text-center border-t border-cyan-500/20 text-gray-500 text-sm">
-    © 2025 | Developed by <span class="text-cyan-400 font-semibold">Team CyberWarriors</span>
+<footer>
+    © 2025 | Developed by <span style="color:#22d3ee;font-weight:600">Team CyberWarriors</span>
 </footer>
+
+<script src="{{ url_for('static', filename='js/e2ee.js') }}"></script>
+<script>
+    (async function () {
+        const panel = document.getElementById('e2ee-panel');
+        const sessionId = panel.dataset.sessionId;
+        const status = document.getElementById('encryption-status');
+        const uploadForm = document.getElementById('encrypted-upload-form');
+        const uploadButton = document.getElementById('upload-button');
+        let key = null;
+
+        try {
+            key = await ShieldNetCrypto.getSessionKey(sessionId);
+            document.getElementById('encrypted-share-link').value =
+                ShieldNetCrypto.createShareLink(sessionId, panel.dataset.joinPath);
+            status.textContent = 'End-to-end encryption is active. File contents and names are protected.';
+        } catch (error) {
+            status.textContent = error.message;
+            if (uploadButton) uploadButton.disabled = true;
+        }
+
+        document.getElementById('copy-share-link').addEventListener('click', async function () {
+            if (!key) {
+                status.textContent = 'Cannot share this session until its encryption key is available.';
+                return;
+            }
+            try {
+                await navigator.clipboard.writeText(document.getElementById('encrypted-share-link').value);
+                status.textContent = 'Encrypted session link copied. Share it only with the intended receiver.';
+            } catch (error) {
+                status.textContent = 'Could not copy the link. Copy it from the text field instead.';
+            }
+        });
+
+        if (uploadForm) uploadForm.addEventListener('submit', async function (event) {
+            event.preventDefault();
+            const file = uploadForm.elements.file.files[0];
+            if (!key || !file) {
+                status.textContent = key ? 'Select a file first.' : 'Encryption key is unavailable.';
+                return;
+            }
+            uploadButton.disabled = true;
+            try {
+                const fileId = await ShieldNetCrypto.uploadFile(file, uploadForm.action, key);
+                const list = document.querySelector('#file-list');
+                const emptyMessage = document.getElementById('no-encrypted-files');
+                if (emptyMessage) emptyMessage.remove();
+                const item = document.createElement('li');
+                item.className = 'mb-2';
+                item.appendChild(createDownloadButton(fileId));
+                list.appendChild(item);
+                status.textContent = 'File encrypted and uploaded successfully.';
+                uploadForm.reset();
+            } catch (error) {
+                status.textContent = error.message;
+            } finally {
+                uploadButton.disabled = !key;
+            }
+        });
+
+        function createDownloadButton(fileId) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.dataset.fileId = fileId;
+            button.dataset.downloadUrl = '/lan/download/' + encodeURIComponent(fileId);
+            button.className = 'text-cyan-400 hover:underline';
+            button.textContent = 'Encrypted file — Download and decrypt';
+            return button;
+        }
+
+        document.getElementById('file-list').addEventListener('click', async function (event) {
+            const button = event.target.closest('button[data-file-id]');
+            if (!button) return;
+            if (!key) {
+                status.textContent = 'Encryption key is unavailable. Reopen the sender’s complete link.';
+                return;
+            }
+            try {
+                await ShieldNetCrypto.downloadFile(button.dataset.downloadUrl, key);
+                status.textContent = 'File integrity verified and decrypted.';
+            } catch (error) {
+                status.textContent = error.message;
+            }
+        });
+
+        const endForm = document.getElementById('end-lan-session');
+        if (endForm) {
+            endForm.addEventListener('submit', function () {
+                ShieldNetCrypto.forgetSessionKey(sessionId);
+            });
+        }
+    })();
+</script>
 
 </body>
 </html>

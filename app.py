@@ -1,8 +1,5 @@
 # app.py
 
-import eventlet
-eventlet.monkey_patch()
-
 import os
 import sys
 import signal
@@ -44,9 +41,20 @@ if __name__ == "__main__":
     except Exception:
         local_ip = "localhost"
 
+    ssl_cert = os.getenv("SHIELDNET_TLS_CERT")
+    ssl_key = os.getenv("SHIELDNET_TLS_KEY")
+    if bool(ssl_cert) != bool(ssl_key):
+        raise RuntimeError("Set both SHIELDNET_TLS_CERT and SHIELDNET_TLS_KEY to enable HTTPS.")
+    ssl_context = (ssl_cert, ssl_key) if ssl_cert and ssl_key else None
+    scheme = "https" if ssl_context else "http"
+
     print("[server] Secure Transfer Server running:")
-    print(f"   ➜ Local access: http://127.0.0.1:5000")
-    print(f"   ➜ LAN access:   http://{local_ip}:5000")
+    print(f"   -> Local access: {scheme}://127.0.0.1:5000")
+    print(f"   -> LAN access:   {scheme}://{local_ip}:5000")
+    if ssl_context:
+        print("   -> HTTPS is enabled. Ensure all client devices trust this certificate.")
+    else:
+        print("   -> HTTPS is not configured; remote browser transfers require HTTPS.")
     print("---------------------------------------------------")
 
-    socketio.run(app, host='0.0.0.0', port=5000, debug=True, use_reloader=False)
+    socketio.run(app, host='0.0.0.0', port=5000, debug=True, use_reloader=False, ssl_context=ssl_context)

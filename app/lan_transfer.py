@@ -2,7 +2,14 @@
 from flask import Blueprint, render_template, request, redirect, url_for, flash, send_from_directory, jsonify, current_app
 from flask_login import login_required, current_user, logout_user
 import os, random, socket, shutil
-from werkzeug.utils import secure_filename
+from .transfer_storage import (
+    has_encrypted_envelope,
+    is_encrypted_upload,
+    is_valid_file_id,
+    is_valid_signing_public_key,
+    has_valid_file_signature,
+    has_valid_signature,
+)
 
 lan_bp = Blueprint('lan', __name__, url_prefix='/lan')
 
@@ -66,9 +73,10 @@ def create_session():
     if request.method == 'POST':
         username = (request.form.get('username') or "").strip()
         password = (request.form.get('password') or "").strip()
+        signer_public_key = request.form.get('signer_public_key', '')
 
-        if not username or not password:
-            flash("Please provide username and password to create a session.", "warning")
+        if not username or not password or not is_valid_signing_public_key(signer_public_key):
+            flash("Provide session credentials and create the session over HTTPS with the current app.", "warning")
             return redirect(url_for('lan.create_session'))
 
         # Delete any previous session folder(s)
@@ -91,7 +99,8 @@ def create_session():
             "username": username,
             "password": password,
             "folder": session_folder,
-            "owner": current_user.get_id()  # record owner id for safety
+            "owner": current_user.get_id(),
+            "signer_public_key": signer_public_key
         })
 
         ip = get_local_ip()
@@ -164,34 +173,46 @@ def panel():
     files = []
     if folder and os.path.exists(folder):
         files = sorted(os.listdir(folder))
-    return render_template('lan_panel.html', files=files, session_info=ACTIVE_SESSIONS)
+    is_owner = current_user.is_authenticated and str(ACTIVE_SESSIONS.get('owner')) == str(current_user.get_id())
+    return render_template(
+        'lan_panel.html',
+        files=files,
+        session_info=ACTIVE_SESSIONS,
+        is_owner=is_owner
+    )
 
 
 @lan_bp.route('/upload', methods=['POST'])
+@login_required
 def upload_file():
-    """
-    Upload a file into the active session folder.
-    Both sender and receivers (who joined) can upload.
-    """
+    """Store an encrypted file under an opaque client-generated ID."""
     folder = ACTIVE_SESSIONS.get('folder')
     if not folder:
-        flash("No active session to upload to.", "error")
-        return redirect(url_for('lan.join_session'))
+        return jsonify({'error': 'No active session to upload to.'}), 404
+    if str(ACTIVE_SESSIONS.get('owner')) != str(current_user.get_id()):
+        return jsonify({'error': 'Only the session creator can upload and sign files.'}), 403
+    if request.form.get('signer_public_key') != ACTIVE_SESSIONS.get('signer_public_key'):
+        return jsonify({'error': 'The signing key does not match this session.'}), 400
 
     if 'file' not in request.files:
-        flash('No file selected.', 'error')
-        return redirect(url_for('lan.panel'))
+        return jsonify({'error': 'No file selected.'}), 400
 
     f = request.files['file']
-    if not f or f.filename == '':
-        flash('No file selected.', 'error')
-        return redirect(url_for('lan.panel'))
+    file_id = request.form.get('file_id', '')
+    if not f or not is_valid_file_id(file_id):
+        return jsonify({'error': 'Invalid encrypted file ID.'}), 400
+    if not is_encrypted_upload(f):
+        return jsonify({'error': 'Plaintext uploads are disabled; encrypted files are required.'}), 400
+    if not has_valid_signature(f.stream, ACTIVE_SESSIONS['signer_public_key']):
+        return jsonify({'error': 'The encrypted file signature is invalid.'}), 400
 
-    filename = secure_filename(f.filename)
-    save_path = os.path.join(folder, filename)
-    f.save(save_path)
-    flash(f"Uploaded: {filename}", "success")
-    return redirect(url_for('lan.panel'))
+    save_path = os.path.join(folder, file_id)
+    try:
+        with open(save_path, 'xb') as destination:
+            shutil.copyfileobj(f.stream, destination)
+    except FileExistsError:
+        return jsonify({'error': 'That encrypted file ID already exists.'}), 409
+    return jsonify({'status': 'ok', 'file_id': file_id})
 
 
 @lan_bp.route('/files', methods=['GET'])
@@ -207,10 +228,18 @@ def list_files():
 def download_file(filename):
     """Download a file from the active session folder."""
     folder = ACTIVE_SESSIONS.get('folder')
-    if not folder or not os.path.exists(os.path.join(folder, filename)):
-        flash("File not found or session ended.", "error")
-        return redirect(url_for('lan.panel'))
-    return send_from_directory(folder, filename, as_attachment=True)
+    if not is_valid_file_id(filename):
+        return jsonify({'error': 'File not found.'}), 404
+    if not folder or not os.path.isfile(os.path.join(folder, filename)):
+        return jsonify({'error': 'File not found or session ended.'}), 404
+    if not has_encrypted_envelope(os.path.join(folder, filename)):
+        return jsonify({'error': 'Plaintext file is unavailable for transfer.'}), 404
+    if not has_valid_file_signature(
+        os.path.join(folder, filename),
+        ACTIVE_SESSIONS.get('signer_public_key', '')
+    ):
+        return jsonify({'error': 'File signature verification failed.'}), 404
+    return send_from_directory(folder, filename, as_attachment=True, mimetype='application/octet-stream')
 
 
 @lan_bp.route('/end', methods=['GET'])

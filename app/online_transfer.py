@@ -2,8 +2,15 @@ from flask import Blueprint, render_template, request, flash, redirect, url_for,
 from flask_login import login_required, current_user
 from flask_socketio import emit, join_room, leave_room
 import redis, os, json, time, secrets, shutil
-from werkzeug.utils import secure_filename
 from app import socketio
+from .transfer_storage import (
+    has_encrypted_envelope,
+    is_encrypted_upload,
+    is_valid_file_id,
+    is_valid_signing_public_key,
+    has_valid_file_signature,
+    has_valid_signature,
+)
 
 bp = Blueprint('online_transfer', __name__, url_prefix='/online')
 
@@ -53,6 +60,11 @@ def create_session():
     """Sender creates session with session_name, password, optional auto-expire"""
     r = get_redis()
     if request.method == 'POST':
+        signer_public_key = request.form.get('signer_public_key', '')
+        if not is_valid_signing_public_key(signer_public_key):
+            flash("Create the session over HTTPS using the current ShieldNet app.", "danger")
+            return redirect(url_for('online_transfer.create_session'))
+
         sess_name = (request.form.get('session_name') or current_user.username).strip()
         password = (request.form.get('password') or '').strip()
         auto_expire = request.form.get('auto_expire')
@@ -70,7 +82,8 @@ def create_session():
             'owner_name': sess_name,
             'password': password,
             'created_at': str(int(time.time())),
-            'closed': '0'
+            'closed': '0',
+            'signer_public_key': signer_public_key
         }
 
         r.hset(session_key(token), mapping=data)
@@ -120,7 +133,7 @@ def join_session():
         flash(f"Joined session owned by {sess.get(b'owner_name').decode()}", "success")
         return redirect(url_for('online_transfer.session_panel', token=token))
 
-    return render_template('online_join.html')
+    return render_template('online_join.html', token=request.args.get('token', ''))
 
 
 @bp.route('/session/<token>')
@@ -150,6 +163,7 @@ def session_panel(token):
                            owner_name=owner_name,
                            participants=participants,
                            is_owner=is_owner,
+                           signer_public_key=sess.get(b'signer_public_key', b'').decode(),
                            auto_expire=auto_expire)
 
 
@@ -167,20 +181,57 @@ def upload_file(token):
     if current_user.username not in participants:
         return jsonify({'status': 'not_member'}), 403
 
+    if sess.get(b'owner_id', b'').decode() != str(current_user.id):
+        return jsonify({'status': 'forbidden', 'error': 'Only the session creator can upload and sign files.'}), 403
+
     if 'file' not in request.files:
         return jsonify({'status': 'no_file'}), 400
 
     f = request.files['file']
-    if not f or f.filename == '':
+    if request.form.get('signer_public_key') != sess.get(b'signer_public_key', b'').decode():
+        return jsonify({'status': 'bad_signer', 'error': 'The signing key does not match this session.'}), 400
+
+    file_id = request.form.get('file_id', '')
+    if not f or not is_valid_file_id(file_id):
+        return jsonify({'status': 'bad_file_id', 'error': 'Invalid encrypted file ID.'}), 400
+    if not is_encrypted_upload(f):
+        return jsonify({
+            'status': 'plaintext_rejected',
+            'error': 'Plaintext uploads are disabled; encrypted files are required.'
+        }), 400
+    signer_public_key = sess.get(b'signer_public_key', b'').decode()
+    if not has_valid_signature(f.stream, signer_public_key):
+        return jsonify({'status': 'bad_signature', 'error': 'The encrypted file signature is invalid.'}), 400
+    if f.filename == '':
         return jsonify({'status': 'no_file'}), 400
 
-    filename = secure_filename(f.filename)
     folder = session_folder(token)
-    f.save(os.path.join(folder, filename))
-    r.rpush(files_key(token), filename)
+    try:
+        with open(os.path.join(folder, file_id), 'xb') as destination:
+            shutil.copyfileobj(f.stream, destination)
+    except FileExistsError:
+        return jsonify({'status': 'file_exists', 'error': 'That encrypted file ID already exists.'}), 409
+    r.rpush(files_key(token), file_id)
 
-    socketio.emit('file_added', {'filename': filename, 'uploader': current_user.username}, room=token)
-    return jsonify({'status': 'ok', 'filename': filename})
+    socketio.emit('file_added', {'file_id': file_id, 'uploader': current_user.username}, room=token)
+    return jsonify({'status': 'ok', 'file_id': file_id})
+
+
+@bp.route('/state/<token>')
+@login_required
+def session_state(token):
+    """Return session participant names and opaque encrypted file IDs."""
+    r = get_redis()
+    sess = r.hgetall(session_key(token))
+    if not sess or sess.get(b'closed') == b'1':
+        return jsonify({'error': 'Session not available.'}), 404
+
+    participants = [p.decode() for p in r.smembers(participants_key(token))]
+    if current_user.username not in participants:
+        return jsonify({'error': 'You are not part of this session.'}), 403
+
+    files = [file_id.decode() for file_id in r.lrange(files_key(token), 0, -1)]
+    return jsonify({'participants': participants, 'files': files})
 
 
 @bp.route('/download/<token>/<filename>')
@@ -197,12 +248,20 @@ def download_file(token, filename):
         flash("You are not part of this session.", "danger")
         return redirect(url_for('online_transfer.select_mode'))
 
+    if not is_valid_file_id(filename):
+        return jsonify({'error': 'File not found.'}), 404
     folder = session_folder(token)
-    safe = secure_filename(filename)
+    safe = filename
     if safe not in [f.decode() for f in r.lrange(files_key(token), 0, -1)]:
         flash("File not found.", "danger")
         return redirect(url_for('online_transfer.session_panel', token=token))
-    return send_from_directory(folder, safe, as_attachment=True)
+    if not os.path.isfile(os.path.join(folder, safe)):
+        return jsonify({'error': 'File not found.'}), 404
+    if not has_encrypted_envelope(os.path.join(folder, safe)):
+        return jsonify({'error': 'Plaintext file is unavailable for transfer.'}), 404
+    if not has_valid_file_signature(os.path.join(folder, safe), sess.get(b'signer_public_key', b'').decode()):
+        return jsonify({'error': 'File signature verification failed.'}), 404
+    return send_from_directory(folder, safe, as_attachment=True, mimetype='application/octet-stream')
 
 
 @bp.route('/end/<token>', methods=['POST'])

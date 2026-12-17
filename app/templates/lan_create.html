@@ -231,7 +231,7 @@ button:hover {
 
   <div class="form-wrap">
     <h2>Create LAN Session (Sender)</h2>
-    <form method="POST">
+    <form method="POST" id="lan-create-form">
       <div class="field">
         <label>Session Username:</label>
         <input type="text" name="username" required>
@@ -242,6 +242,7 @@ button:hover {
       </div>
       <button type="submit">Create Session</button>
     </form>
+    <p id="encryption-status" role="status" aria-live="polite"></p>
   </div>
 
   <p class="hint-text">
@@ -251,7 +252,13 @@ button:hover {
 
   <p class="footer-text">© 2025 ShieldNet | Developed by Team CyberWarriors</p>
 
+  <script src="{{ url_for('static', filename='js/e2ee.js') }}"></script>
   <script>
+    ShieldNetCrypto.createKeyForForm(
+      document.getElementById('lan-create-form'),
+      document.getElementById('encryption-status')
+    );
+
     // Profile dropdown
     document.querySelector('.profile-icon').addEventListener('click',()=>{
       document.getElementById('profileMenu').classList.toggle('active');

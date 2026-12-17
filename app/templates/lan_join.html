@@ -232,7 +232,7 @@ button:hover {
 
   <div class="form-wrap">
     <h2>Join LAN Session (Receiver)</h2>
-    <form method="POST">
+    <form method="POST" id="lan-join-form">
       <div class="field">
         <label>Session Username:</label>
         <input name="username" placeholder="Session username" required>
@@ -247,6 +247,7 @@ button:hover {
       </div>
       <button type="submit">Join Session</button>
     </form>
+    <p id="encryption-status" role="status" aria-live="polite"></p>
   </div>
 
   <p class="hint-text">
@@ -256,7 +257,23 @@ button:hover {
 
   <p class="footer-text">© 2025 ShieldNet | Developed by Team CyberWarriors</p>
 
+  <script src="{{ url_for('static', filename='js/e2ee.js') }}"></script>
   <script>
+    const joinForm = document.getElementById('lan-join-form');
+    const encryptionStatus = document.getElementById('encryption-status');
+    const joinButton = joinForm.querySelector('button[type="submit"]');
+    joinButton.disabled = true;
+    ShieldNetCrypto.captureLinkKey().catch(error => {
+      encryptionStatus.textContent = error.message;
+    }).then(hasKey => {
+      if (hasKey) {
+        joinButton.disabled = false;
+      } else if (window.isSecureContext) {
+        encryptionStatus.textContent = 'Open the complete encrypted share link from the sender before joining.';
+      }
+    });
+    ShieldNetCrypto.requireLinkKeyForForm(joinForm, encryptionStatus);
+
     // Profile dropdown
     document.querySelector('.profile-icon').addEventListener('click',()=>{
       document.getElementById('profileMenu').classList.toggle('active');
